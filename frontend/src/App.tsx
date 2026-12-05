@@ -1,22 +1,52 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
-import { LayoutDashboard, Users, Receipt, ClipboardList, Wifi, Bot, Search, ShieldCheck, Send, PhoneCall } from 'lucide-react'
+import { LayoutDashboard, Users, Receipt, ClipboardList, Wifi, Bot, Search, ShieldCheck, Send, PhoneCall, LogOut, LockKeyhole } from 'lucide-react'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 
 type Row = Record<string, unknown>
 const money = (v: unknown) => v == null ? '—' : 'Rs. ' + Number(v).toLocaleString('en-LK', { maximumFractionDigits: 2 })
 const val = (v: unknown) => v == null ? '—' : String(v)
 const nav = [{name:'Overview', icon:LayoutDashboard},{name:'Customer 360',icon:Users},{name:'Billing',icon:Receipt},{name:'Complaints',icon:ClipboardList},{name:'Services',icon:Wifi},{name:'AI Copilot',icon:Bot}]
-async function request(path: string, token: string, body?: Row) {
-  const response = await fetch('/api/' + path, { headers: { Authorization: 'Bearer ' + token, ...(body ? {'Content-Type':'application/json'} : {}) }, ...(body ? {method:'POST',body:JSON.stringify(body)} : {}) })
-  if (!response.ok) throw new Error('API request failed (' + response.status + '). Check token, account and backend.')
+async function request(path: string, body?: Row) {
+  const response = await fetch('/api/' + path, { credentials:'same-origin', cache:'no-store', ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {}) })
+  if (response.status === 401) window.dispatchEvent(new Event('smartbill-unauthorized'))
+  if (!response.ok) throw new Error(response.status === 401 ? 'Authentication required or invalid credentials.' : 'API request failed (' + response.status + ').')
   return response.json()
+}
+function App() {
+  const [officer,setOfficer]=useState<Row|null>(null)
+  const [checking,setChecking]=useState(true)
+  const [username,setUsername]=useState('')
+  const [password,setPassword]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  useEffect(()=>{
+    let active=true
+    const expired=()=>{if(active)setOfficer(null)}
+    window.addEventListener('smartbill-unauthorized',expired)
+    request('auth/me').then(o=>{if(active)setOfficer(o)}).catch(()=>{}).finally(()=>{if(active)setChecking(false)})
+    return ()=>{active=false;window.removeEventListener('smartbill-unauthorized',expired)}
+  },[])
+  async function login(e:FormEvent) {
+    e.preventDefault();setBusy(true);setError('')
+    try {await request('auth/login',{username,password});setOfficer(await request('auth/me'))}
+    catch(err){setError(err instanceof Error?err.message:'Login failed')}
+    finally{setPassword('');setBusy(false)}
+  }
+  async function logout(){
+    setBusy(true);setError('')
+    try {await request('auth/logout',{});setOfficer(null)}
+    catch(err){setError(err instanceof Error?err.message:'Logout failed')}
+    finally{setBusy(false)}
+  }
+  if(checking)return <div className="min-h-screen grid place-items-center bg-slate-950 text-slate-300">Checking secure session…</div>
+  if(officer)return <Dashboard officer={officer} logout={logout} logoutBusy={busy} logoutError={error}/>
+  return <main className="min-h-screen grid place-items-center bg-slate-950 p-6 text-white"><div className="w-full max-w-md"><div className="mb-8 text-center"><ShieldCheck className="mx-auto mb-4 text-cyan-400" size={48}/><h1 className="text-3xl font-bold">SmartBill AI</h1><p className="mt-2 text-slate-400">Intelligent Billing Assistant</p></div><form onSubmit={login} className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-7"><h2 className="text-xl font-semibold">Officer Sign In</h2><p className="text-sm text-slate-400">Contact Center Operations Portal</p><label className="block text-sm">Username<input required maxLength={100} autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3"/></label><label className="block text-sm">Password<input required type="password" maxLength={72} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3"/></label>{error&&<p role="alert" className="text-sm text-red-300">{error}</p>}<button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-400 p-3 font-semibold text-slate-950 disabled:opacity-50"><LockKeyhole size={18}/>{busy?'Signing in…':'Sign In'}</button></form><p className="mt-6 text-center text-xs text-slate-500">Powered by Snowflake Cortex AI · Synthetic demo</p></div></main>
 }
 function DataTable({rows,columns}: {rows:Row[],columns:string[]}) {
   return <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-400">{<tr>{columns.map(c=><th className="p-3" key={c}>{c.replaceAll('_',' ')}</th>)}</tr>}</thead><tbody>{rows.map((r,i)=><tr key={i} className="border-t border-slate-800">{columns.map(c=><td key={c} className="p-3">{val(r[c])}</td>)}</tr>)}</tbody></table>{!rows.length && <p className="p-4 text-slate-400">No records returned.</p>}</div>
 }
-function App() {
-  const [token,setToken]=useState('')
+function Dashboard({officer,logout,logoutBusy,logoutError}:{officer:Row,logout:()=>Promise<void>,logoutBusy:boolean,logoutError:string}) {
   const [account,setAccount]=useState('900000005X')
   const [mode,setMode]=useState('auto')
   const [matches,setMatches]=useState<Row[]>([])
@@ -36,7 +66,7 @@ function App() {
     e.preventDefault(); setBusy(true); setError(''); setCustomer(null); setBilling([]); setComplaints([]); setServices([]); setAnswer(null); setAiError(''); setMatches([]); setLoadedNumber('')
     try {
       const number=account.trim().toUpperCase()
-      const rows:Row[]=await request('customers/search?'+new URLSearchParams({number,mode}),token)
+      const rows:Row[]=await request('customers/search?'+new URLSearchParams({number,mode}))
       const unique=[...new Map(rows.map(r=>[String(r.INTERNAL_ACCOUNT_NUMBER),r])).values()]
       if(!unique.length) throw new Error('No matching demo account found.')
       if(unique.length>1){setMatches(unique);return}
@@ -47,14 +77,14 @@ function App() {
     setBusy(true);setError('');setCustomer(null);setAnswer(null)
     try {
       const id=encodeURIComponent(String(match.INTERNAL_ACCOUNT_NUMBER))
-      const [c,b,r,s]=await Promise.all(['customers','billing','complaints','services'].map(p=>request(p+'/'+id,token)))
+      const [c,b,r,s]=await Promise.all(['customers','billing','complaints','services'].map(p=>request(p+'/'+id)))
       setCustomer(c);setBilling(b);setComplaints(r);setServices(s);setLoadedNumber(String(match.SEARCH_NUMBER));setMatches([])
     } catch(err) {setError(err instanceof Error ? err.message : 'Request failed')} finally {setBusy(false)}
   }
   async function ask(e:FormEvent) {
     e.preventDefault(); if(!customer || !question.trim())return
     setAsking(true);setAnswer(null);setAiError('')
-    try {setAnswer(await request('ai/ask',token,{account_number:customer.ACCOUNT_NUMBER,question:question.trim()}))}
+    try {setAnswer(await request('ai/ask',{account_number:customer.ACCOUNT_NUMBER,question:question.trim()}))}
     catch(err){setAiError(err instanceof Error ? err.message : 'AI request failed')} finally{setAsking(false)}
   }
   const panel='rounded-2xl border border-slate-800 bg-slate-900 p-5'
@@ -63,18 +93,17 @@ function App() {
       <div className="mb-8 flex items-center gap-3"><div className="rounded-xl bg-cyan-500 p-2 text-slate-950"><Bot size={26}/></div><div><h1 className="text-xl font-bold">SmartBill AI</h1><p className="text-xs text-slate-400">Contact center intelligence</p></div></div>
       <p className="mb-3 text-xs tracking-widest text-slate-500">WORKSPACE</p>
       <nav className="flex flex-wrap gap-2 lg:flex-col">{nav.map(({name,icon:Icon})=><button key={name} onClick={()=>setTab(name)} className={'flex items-center gap-3 rounded-xl px-4 py-3 text-left text-sm '+(tab===name?'bg-cyan-500/15 text-cyan-300':'text-slate-400 hover:bg-slate-800')}><Icon size={18}/>{name}</button>)}</nav>
-      <div className="mt-8 flex gap-2 text-xs text-slate-500"><PhoneCall size={16}/> Live call assist · Planned</div>
+      <div className="mt-8 rounded-xl border border-slate-800 p-3"><p className="font-semibold">{val(officer.FULL_NAME)}</p><p className="text-xs text-slate-400">{val(officer.OFFICER_CODE)} · {val(officer.ROLE)}</p><p className="text-xs text-slate-400">{val(officer.DEPARTMENT)}</p><button disabled={logoutBusy} onClick={()=>void logout()} className="mt-3 flex items-center gap-2 text-sm text-cyan-300"><LogOut size={16}/> Sign out</button>{logoutError&&<p role="alert" className="text-xs text-red-300">{logoutError}</p>}</div><div className="mt-8 flex gap-2 text-xs text-slate-500"><PhoneCall size={16}/> Live call assist · Planned</div>
     </aside>
     <main className="min-w-0 flex-1 p-4 md:p-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-cyan-400">Agent workspace</p><h2 className="mt-1 text-3xl font-semibold">{tab}</h2></div><span className="flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs text-slate-300"><ShieldCheck size={16}/> Synthetic demo · Read only</span></header>
-      <form onSubmit={search} className={panel+' mb-5 grid gap-3 md:grid-cols-[1fr_auto_1fr_auto] md:items-end'}>
-        <label className="text-sm text-slate-400">Demo API token<input type="password" autoComplete="off" required value={token} disabled={busy||asking} onChange={e=>{setToken(e.target.value);setCustomer(null);setAnswer(null);setMatches([])}} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white" placeholder="Enter local token"/></label>
+      <form onSubmit={search} className={panel+' mb-5 grid gap-3 md:grid-cols-[auto_1fr_auto] md:items-end'}>
         <label className="text-sm text-slate-400">Search type<select value={mode} disabled={busy||asking} onChange={e=>{setMode(e.target.value);setMatches([])}} className="mt-2 block w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white"><option value="auto">Auto</option><option value="account">Account number</option><option value="phone">Telephone number</option></select></label><label className="text-sm text-slate-400">Account / telephone number<input required maxLength={10} pattern={mode==="phone"?"0[0-9]{9}":"([0-9]{10}|[0-9]{9}X)"} value={account} disabled={busy||asking} onChange={e=>{setAccount(e.target.value.toUpperCase());setMatches([])}} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white"/></label>
         <button disabled={busy||asking} className="flex items-center justify-center gap-2 rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-50"><Search size={18}/>{busy?'Loading…':'Search'}</button>
       </form>
       {error&&<p role="alert" className="mb-5 rounded-lg border border-red-900 p-4 text-red-300">{error}</p>}
       {matches.length>0&&<section className={panel+' mb-5'}><h3 className="mb-3 font-semibold">Multiple accounts match. Select the correct account.</h3>{matches.map(m=><button disabled={busy} key={String(m.INTERNAL_ACCOUNT_NUMBER)} onClick={()=>void loadAccount(m)} className="mr-2 mb-2 rounded-lg border border-cyan-700 p-3">{val(m.CUSTOMER_ID)} · {val(m.INTERNAL_ACCOUNT_NUMBER)}</button>)}</section>}
-      {!customer?<div className={panel+' py-16 text-center text-slate-400'}>{busy?'Retrieving Snowflake records…':'Enter your local demo token and search an account to begin.'}</div>:<>
+      {!customer?<div className={panel+' py-16 text-center text-slate-400'}>{busy?'Retrieving Snowflake records…':'Search a demo account to begin.'}</div>:<>
         <p className="mb-4 text-sm text-slate-400">Loaded account: <strong className="text-cyan-300">{loadedNumber}</strong> · {val(customer.BILL_MONTH)}</p>
         {(tab==='Overview'||tab==='Customer 360')&&<><div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[['Total payable',money(customer.TOTAL_PAYABLE)],['Arrears',money(customer.ARREARS)],['Active services',val(customer.ACTIVE_SERVICES)],['Open complaints',val(customer.OPEN_SR)]].map(([label,value])=><div className={panel} key={label}><p className="text-sm text-slate-400">{label}</p><p className="mt-3 text-2xl font-semibold">{value}</p></div>)}</div><div className={panel+' mb-5'}><h3 className="mb-3 font-semibold">Account details</h3><DataTable rows={[customer]} columns={['CUSTOMER_ID','CUSTOMER_TYPE','ACCOUNT_STATUS','BILL_STATUS','LAST_PAYMENT_DATE','LAST_PAYMENT_AMOUNT']}/></div></>}
         {(tab==='Overview'||tab==='Billing')&&<section className={panel+' mb-5'}><h3 className="mb-4 font-semibold">Monthly billing comparison</h3><div className="h-64"><ResponsiveContainer width="100%" height="100%"><LineChart data={[...billing].reverse().map(r=>({month:val(r.BILL_MONTH).slice(0,7),payable:Number(r.TOTAL_PAYABLE),charges:Number(r.CHARGES_FOR_PERIOD)}))}><CartesianGrid stroke="#263449" strokeDasharray="3 3"/><XAxis dataKey="month" stroke="#94a3b8"/><YAxis stroke="#94a3b8"/><Tooltip contentStyle={{background:'#0f172a',border:'1px solid #334155'}}/><Line name="Total payable" dataKey="payable" stroke="#22d3ee" strokeWidth={3}/><Line name="Period charges" dataKey="charges" stroke="#a78bfa" strokeWidth={2}/></LineChart></ResponsiveContainer></div><DataTable rows={billing} columns={['BILL_MONTH','TOTAL_PAYABLE','TOTAL_BILL_CHANGE','PRIMARY_BILLING_REASON','ANOMALY_STATUS']}/></section>}
