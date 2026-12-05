@@ -1,4 +1,5 @@
 import os
+import base64
 import re
 import json
 import secrets
@@ -18,12 +19,18 @@ def authorize(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     if not token or not secrets.compare_digest(token, credentials.credentials):
         raise HTTPException(403, "Access denied")
 
+def snowflake_key_options():
+    encoded = os.getenv("SNOWFLAKE_PRIVATE_KEY_B64")
+    if encoded:
+        return {"private_key": base64.b64decode(encoded, validate=True)}
+    return {"private_key_file": os.environ["SNOWFLAKE_PRIVATE_KEY_FILE"]}
+
 def query(sql, params=()):
     try:
         with closing(snowflake.connector.connect(
             account=os.environ["SNOWFLAKE_ACCOUNT"],
             user=os.environ["SNOWFLAKE_USER"],
-            private_key_file=os.environ["SNOWFLAKE_PRIVATE_KEY_FILE"],
+            **snowflake_key_options(),
             authenticator="SNOWFLAKE_JWT",
             role=os.getenv("SNOWFLAKE_ROLE", "SMARTBILL_APP_ROLE"),
             warehouse="SMARTBILL_WH",
