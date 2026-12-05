@@ -1,0 +1,73 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { LayoutDashboard, Users, Receipt, ClipboardList, Wifi, Bot, Search, ShieldCheck, Send, PhoneCall } from 'lucide-react'
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
+
+type Row = Record<string, unknown>
+const money = (v: unknown) => v == null ? '—' : 'Rs. ' + Number(v).toLocaleString('en-LK', { maximumFractionDigits: 2 })
+const val = (v: unknown) => v == null ? '—' : String(v)
+const nav = [{name:'Overview', icon:LayoutDashboard},{name:'Customer 360',icon:Users},{name:'Billing',icon:Receipt},{name:'Complaints',icon:ClipboardList},{name:'Services',icon:Wifi},{name:'AI Copilot',icon:Bot}]
+async function request(path: string, token: string, body?: Row) {
+  const response = await fetch('/api/' + path, { headers: { Authorization: 'Bearer ' + token, ...(body ? {'Content-Type':'application/json'} : {}) }, ...(body ? {method:'POST',body:JSON.stringify(body)} : {}) })
+  if (!response.ok) throw new Error('API request failed (' + response.status + '). Check token, account and backend.')
+  return response.json()
+}
+function DataTable({rows,columns}: {rows:Row[],columns:string[]}) {
+  return <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-slate-400">{<tr>{columns.map(c=><th className="p-3" key={c}>{c.replaceAll('_',' ')}</th>)}</tr>}</thead><tbody>{rows.map((r,i)=><tr key={i} className="border-t border-slate-800">{columns.map(c=><td key={c} className="p-3">{val(r[c])}</td>)}</tr>)}</tbody></table>{!rows.length && <p className="p-4 text-slate-400">No records returned.</p>}</div>
+}
+function App() {
+  const [token,setToken]=useState('')
+  const [account,setAccount]=useState('DEMO-ACC-000005')
+  const [customer,setCustomer]=useState<Row|null>(null)
+  const [billing,setBilling]=useState<Row[]>([])
+  const [complaints,setComplaints]=useState<Row[]>([])
+  const [services,setServices]=useState<Row[]>([])
+  const [tab,setTab]=useState('Overview')
+  const [busy,setBusy]=useState(false)
+  const [asking,setAsking]=useState(false)
+  const [error,setError]=useState('')
+  const [aiError,setAiError]=useState('')
+  const [question,setQuestion]=useState('')
+  const [answer,setAnswer]=useState<Row|null>(null)
+  async function search(e:FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setCustomer(null); setBilling([]); setComplaints([]); setServices([]); setAnswer(null); setAiError('')
+    try {
+      const id=encodeURIComponent(account.trim().toUpperCase())
+      const [c,b,r,s]=await Promise.all(['customers','billing','complaints','services'].map(p=>request(p+'/'+id,token)))
+      setCustomer(c);setBilling(b);setComplaints(r);setServices(s)
+    } catch(err) {setError(err instanceof Error ? err.message : 'Request failed')} finally {setBusy(false)}
+  }
+  async function ask(e:FormEvent) {
+    e.preventDefault(); if(!customer || !question.trim())return
+    setAsking(true);setAnswer(null);setAiError('')
+    try {setAnswer(await request('ai/ask',token,{account_number:customer.ACCOUNT_NUMBER,question:question.trim()}))}
+    catch(err){setAiError(err instanceof Error ? err.message : 'AI request failed')} finally{setAsking(false)}
+  }
+  const panel='rounded-2xl border border-slate-800 bg-slate-900 p-5'
+  return <div className="min-h-screen bg-slate-950 text-slate-100 lg:flex">
+    <aside className="border-b border-slate-800 bg-slate-900 p-5 lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:shrink-0 lg:border-r">
+      <div className="mb-8 flex items-center gap-3"><div className="rounded-xl bg-cyan-500 p-2 text-slate-950"><Bot size={26}/></div><div><h1 className="text-xl font-bold">SmartBill AI</h1><p className="text-xs text-slate-400">Contact center intelligence</p></div></div>
+      <p className="mb-3 text-xs tracking-widest text-slate-500">WORKSPACE</p>
+      <nav className="flex flex-wrap gap-2 lg:flex-col">{nav.map(({name,icon:Icon})=><button key={name} onClick={()=>setTab(name)} className={'flex items-center gap-3 rounded-xl px-4 py-3 text-left text-sm '+(tab===name?'bg-cyan-500/15 text-cyan-300':'text-slate-400 hover:bg-slate-800')}><Icon size={18}/>{name}</button>)}</nav>
+      <div className="mt-8 flex gap-2 text-xs text-slate-500"><PhoneCall size={16}/> Live call assist · Planned</div>
+    </aside>
+    <main className="min-w-0 flex-1 p-4 md:p-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs uppercase tracking-widest text-cyan-400">Agent workspace</p><h2 className="mt-1 text-3xl font-semibold">{tab}</h2></div><span className="flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs text-slate-300"><ShieldCheck size={16}/> Synthetic demo · Read only</span></header>
+      <form onSubmit={search} className={panel+' mb-5 grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end'}>
+        <label className="text-sm text-slate-400">Demo API token<input type="password" autoComplete="off" required value={token} disabled={busy||asking} onChange={e=>{setToken(e.target.value);setCustomer(null);setAnswer(null)}} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white" placeholder="Enter local token"/></label>
+        <label className="text-sm text-slate-400">Account number<input required pattern="DEMO-ACC-[0-9]{6}" value={account} onChange={e=>setAccount(e.target.value.toUpperCase())} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-white"/></label>
+        <button disabled={busy||asking} className="flex items-center justify-center gap-2 rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-50"><Search size={18}/>{busy?'Loading…':'Search'}</button>
+      </form>
+      {error&&<p role="alert" className="mb-5 rounded-lg border border-red-900 p-4 text-red-300">{error}</p>}
+      {!customer?<div className={panel+' py-16 text-center text-slate-400'}>{busy?'Retrieving Snowflake records…':'Enter your local demo token and search an account to begin.'}</div>:<>
+        <p className="mb-4 text-sm text-slate-400">Loaded account: <strong className="text-cyan-300">{val(customer.ACCOUNT_NUMBER)}</strong> · {val(customer.BILL_MONTH)}</p>
+        {(tab==='Overview'||tab==='Customer 360')&&<><div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[['Total payable',money(customer.TOTAL_PAYABLE)],['Arrears',money(customer.ARREARS)],['Active services',val(customer.ACTIVE_SERVICES)],['Open complaints',val(customer.OPEN_SR)]].map(([label,value])=><div className={panel} key={label}><p className="text-sm text-slate-400">{label}</p><p className="mt-3 text-2xl font-semibold">{value}</p></div>)}</div><div className={panel+' mb-5'}><h3 className="mb-3 font-semibold">Account details</h3><DataTable rows={[customer]} columns={['CUSTOMER_ID','CUSTOMER_TYPE','ACCOUNT_STATUS','BILL_STATUS','LAST_PAYMENT_DATE','LAST_PAYMENT_AMOUNT']}/></div></>}
+        {(tab==='Overview'||tab==='Billing')&&<section className={panel+' mb-5'}><h3 className="mb-4 font-semibold">Monthly billing comparison</h3><div className="h-64"><ResponsiveContainer width="100%" height="100%"><LineChart data={[...billing].reverse().map(r=>({month:val(r.BILL_MONTH).slice(0,7),payable:Number(r.TOTAL_PAYABLE),charges:Number(r.CHARGES_FOR_PERIOD)}))}><CartesianGrid stroke="#263449" strokeDasharray="3 3"/><XAxis dataKey="month" stroke="#94a3b8"/><YAxis stroke="#94a3b8"/><Tooltip contentStyle={{background:'#0f172a',border:'1px solid #334155'}}/><Line name="Total payable" dataKey="payable" stroke="#22d3ee" strokeWidth={3}/><Line name="Period charges" dataKey="charges" stroke="#a78bfa" strokeWidth={2}/></LineChart></ResponsiveContainer></div><DataTable rows={billing} columns={['BILL_MONTH','TOTAL_PAYABLE','TOTAL_BILL_CHANGE','PRIMARY_BILLING_REASON','ANOMALY_STATUS']}/></section>}
+        {tab==='Complaints'&&<section className={panel}><h3 className="mb-3 font-semibold">CRM complaint intelligence</h3><DataTable rows={complaints} columns={['SR_NUMBER','COMPLAINT_CATEGORY','SR_STATUS','DISPUTED_AMOUNT','APPROVED_AMOUNT','POSTED_AMOUNT','RECOMMENDED_ACTION']}/></section>}
+        {tab==='Services'&&<section className={panel}><h3 className="mb-3 font-semibold">Service and reconnection eligibility</h3><p className="mb-3 text-sm text-amber-300">Demo policy only. No service actions are performed.</p><DataTable rows={services} columns={['SERVICE_TYPE','CURRENT_STATUS','ELIGIBILITY_STATUS','REMAINING_COOLDOWN_DAYS','NEXT_ELIGIBLE_DATE','REQUIRES_APPROVAL']}/></section>}
+        {(tab==='Overview'||tab==='AI Copilot')&&<section className={panel}><h3 className="mb-3 flex items-center gap-2 font-semibold"><Bot className="text-cyan-400"/> SmartBill AI Copilot</h3><p className="mb-4 text-sm text-slate-400">Ask about the loaded demo account. Verify AI explanations before advising customers.</p><form onSubmit={ask} className="flex gap-2"><input required maxLength={500} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Why has my bill increased?" className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 p-3"/><button aria-label="Ask AI" disabled={asking||busy||!question.trim()} className="rounded-lg bg-cyan-400 px-4 text-slate-950 disabled:opacity-50"><Send size={18}/></button></form>{asking&&<p className="mt-4 text-slate-400">Analyzing account evidence…</p>}{aiError&&<p role="alert" className="mt-4 text-red-300">{aiError}</p>}{answer&&<div className="mt-4 rounded-xl bg-slate-950 p-4"><p className="mb-2 text-xs text-cyan-300">{val(answer.SELECTED_AGENT??answer.selected_agent)} · {val(answer.status??answer.STATUS)}</p><p className="whitespace-pre-wrap text-sm leading-relaxed">{typeof (answer.ai_response??answer.AI_RESPONSE)==='string'?String(answer.ai_response??answer.AI_RESPONSE):JSON.stringify(answer.ai_response??answer.AI_RESPONSE??answer,null,2)}</p></div>}</section>}
+      </>}
+    </main>
+  </div>
+}
+export default App
