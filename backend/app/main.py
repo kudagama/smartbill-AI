@@ -1,0 +1,79 @@
+import os
+import json
+import secrets
+from contextlib import closing
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field
+import snowflake.connector
+
+load_dotenv()
+app = FastAPI(title="SmartBill AI Demo")
+bearer = HTTPBearer()
+
+def authorize(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    token = os.getenv("SMARTBILL_DEMO_TOKEN")
+    if not token or not secrets.compare_digest(token, credentials.credentials):
+        raise HTTPException(403, "Access denied")
+
+def query(sql, params=()):
+    try:
+        with closing(snowflake.connector.connect(
+            account=os.environ["SNOWFLAKE_ACCOUNT"],
+            user=os.environ["SNOWFLAKE_USER"],
+            private_key_file=os.environ["SNOWFLAKE_PRIVATE_KEY_FILE"],
+            authenticator="SNOWFLAKE_JWT",
+            role=os.getenv("SNOWFLAKE_ROLE", "SMARTBILL_APP_ROLE"),
+            warehouse="SMARTBILL_WH",
+            database="SMARTBILL_DB",
+            network_timeout=60,
+            login_timeout=15,
+        )) as conn:
+            with closing(conn.cursor(snowflake.connector.DictCursor)) as cur:
+                cur.execute(sql, params, timeout=60)
+                return cur.fetchall()
+    except Exception:
+        raise HTTPException(503, "Database request failed")
+
+def demo_account(account):
+    if not account.startswith("DEMO-ACC-") or len(account) != 15 or not account[9:].isdigit():
+        raise HTTPException(400, "Synthetic demo accounts only")
+    return account
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "mode": "demo"}
+
+@app.get("/api/customers/{account}", dependencies=[Depends(authorize)])
+def customer(account: str):
+    rows = query("SELECT * FROM SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 WHERE ACCOUNT_NUMBER=%s", (demo_account(account),))
+    if len(rows) != 1:
+        raise HTTPException(404, "Account not found")
+    return rows[0]
+
+@app.get("/api/billing/{account}", dependencies=[Depends(authorize)])
+def billing(account: str):
+    return query("SELECT B.* FROM SMARTBILL_DB.ANALYTICS.V_BILLING_DIAGNOSIS B JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON B.ACCOUNT_ID=C.ACCOUNT_ID WHERE C.ACCOUNT_NUMBER=%s ORDER BY B.BILL_MONTH DESC LIMIT 12", (demo_account(account),))
+
+@app.get("/api/complaints/{account}", dependencies=[Depends(authorize)])
+def complaints(account: str):
+    return query("SELECT R.* FROM SMARTBILL_DB.ANALYTICS.V_CRM_COMPLAINT_INTELLIGENCE R JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON R.ACCOUNT_ID=C.ACCOUNT_ID WHERE C.ACCOUNT_NUMBER=%s ORDER BY R.CREATED_AT DESC LIMIT 100", (demo_account(account),))
+
+@app.get("/api/services/{account}", dependencies=[Depends(authorize)])
+def services(account: str):
+    return query("SELECT S.* EXCLUDE SERVICE_NUMBER FROM SMARTBILL_DB.ANALYTICS.V_RECONNECTION_ELIGIBILITY S JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON S.ACCOUNT_ID=C.ACCOUNT_ID WHERE C.ACCOUNT_NUMBER=%s", (demo_account(account),))
+
+class AskRequest(BaseModel):
+    account_number: str
+    question: str = Field(min_length=1, max_length=500)
+
+@app.post("/api/ai/ask", dependencies=[Depends(authorize)])
+def ask(body: AskRequest):
+    if not body.question.strip():
+        raise HTTPException(400, "Question required")
+    rows = query("CALL SMARTBILL_DB.AI.ASK_SMARTBILL(%s,%s)", (demo_account(body.account_number), body.question))
+    if not rows:
+        raise HTTPException(502, "Empty AI response")
+    result = next(iter(rows[0].values()))
+    return json.loads(result) if isinstance(result, str) else result
