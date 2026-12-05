@@ -1,0 +1,33 @@
+# Credentials and environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+**/credentials.json
+**/service-account*.json
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+# Node
+node_modules/
+dist/
+build/
+.next/
+# local data / exports
+*.sqlite
+*.db
+*.csv
+*.xlsx
+*.parquet
+*.zip
+.DS_Store
