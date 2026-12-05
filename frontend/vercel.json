@@ -1,8 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/[...path].js": {
+    "api/proxy.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/customers/search",
+      "destination": "/api/proxy?__route=customers/search"
+    },
+    {
+      "source": "/api/:group/:id",
+      "destination": "/api/proxy?__route=:group/:id"
+    }
+  ]
 }
