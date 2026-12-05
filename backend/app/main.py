@@ -2,22 +2,28 @@ import os
 import base64
 import re
 import json
-import secrets
 from contextlib import closing
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import FastAPI, HTTPException, Depends, Request
+from .auth import get_session, COOKIE_NAME
+from .auth_routes import router, check_origin
 from pydantic import BaseModel, Field
 import snowflake.connector
 
 load_dotenv()
 app = FastAPI(title="SmartBill AI Demo")
-bearer = HTTPBearer()
+app.include_router(router)
 
-def authorize(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
-    token = os.getenv("SMARTBILL_DEMO_TOKEN")
-    if not token or not secrets.compare_digest(token, credentials.credentials):
-        raise HTTPException(403, "Access denied")
+def authorize(request: Request):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        check_origin(request)
+    try:
+        officer = get_session(request.cookies.get(COOKIE_NAME, ""))
+    except Exception:
+        raise HTTPException(503, "Authentication service unavailable")
+    if not officer or officer["ROLE"] not in ("ADMIN", "OFFICER"):
+        raise HTTPException(401, "Authentication required")
+    return officer
 
 def snowflake_key_options():
     encoded = os.getenv("SNOWFLAKE_PRIVATE_KEY_B64")
