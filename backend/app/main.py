@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import secrets
 from contextlib import closing
@@ -44,6 +45,22 @@ def demo_account(account):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "mode": "demo"}
+
+@app.get("/api/customers/search", dependencies=[Depends(authorize)])
+def search_customers(number: str, mode: str = "auto"):
+    number = number.strip().upper()
+    if mode not in ("auto", "account", "phone"):
+        raise HTTPException(400, "Invalid search mode")
+    pattern = r"0[0-9]{9}" if mode == "phone" else r"(?:[0-9]{10}|[0-9]{9}X)"
+    if not re.fullmatch(pattern, number):
+        raise HTTPException(400, "Invalid number format")
+    sql = """SELECT DISTINCT INTERNAL_ACCOUNT_NUMBER, CUSTOMER_ID, SEARCH_TYPE, SEARCH_NUMBER
+             FROM SMARTBILL_DB.ANALYTICS.V_CUSTOMER_SEARCH WHERE SEARCH_NUMBER=%s"""
+    params = (number,)
+    if mode != "auto":
+        sql += " AND SEARCH_TYPE=%s"
+        params += ("ACCOUNT_NUMBER" if mode == "account" else "TELEPHONE_NUMBER",)
+    return query(sql + " ORDER BY INTERNAL_ACCOUNT_NUMBER, SEARCH_TYPE", params)
 
 @app.get("/api/customers/{account}", dependencies=[Depends(authorize)])
 def customer(account: str):
