@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   const method = req.method;
   const allowed = (method === 'GET' && (
     path === '/api/auth/me' || path === '/api/customers/search' ||
-    /^\/api\/(customers|billing|complaints|services)\/DEMO-ACC-\d{6}$/.test(path)
+    /^\/api\/(customers|billing|complaints|services|charges)\/DEMO-ACC-\d{6}$/.test(path)
   )) || (method === 'POST' && ['/api/ai/ask','/api/auth/login','/api/auth/logout'].includes(path));
   if (!allowed) return res.status(404).json({detail:'Not found'});
   if (!BACKEND || !/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(BACKEND))
