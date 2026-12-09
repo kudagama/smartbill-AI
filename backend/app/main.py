@@ -86,6 +86,15 @@ def customer(account: str):
 def billing(account: str):
     return query("SELECT B.* FROM SMARTBILL_DB.ANALYTICS.V_BILLING_DIAGNOSIS B JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON B.ACCOUNT_ID=C.ACCOUNT_ID WHERE C.ACCOUNT_NUMBER=%s ORDER BY B.BILL_MONTH DESC LIMIT 12", (demo_account(account),))
 
+@app.get("/api/charges/{account}", dependencies=[Depends(authorize)])
+def charges(account: str):
+    return query("""SELECT D.* FROM SMARTBILL_DB.ANALYTICS.V_BILL_CHARGE_DETAILS D
+        WHERE D.ACCOUNT_NUMBER=%s AND D.INVOICE_ID IN (
+        SELECT B.INVOICE_ID FROM SMARTBILL_DB.ANALYTICS.V_BILLING_DIAGNOSIS B
+        JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON B.ACCOUNT_ID=C.ACCOUNT_ID
+        WHERE C.ACCOUNT_NUMBER=%s ORDER BY B.BILL_MONTH DESC LIMIT 12)
+        ORDER BY D.BILL_MONTH DESC,D.CHARGE_CATEGORY,D.DETAIL_ID""", (demo_account(account),demo_account(account)))
+
 @app.get("/api/complaints/{account}", dependencies=[Depends(authorize)])
 def complaints(account: str):
     return query("SELECT R.* FROM SMARTBILL_DB.ANALYTICS.V_CRM_COMPLAINT_INTELLIGENCE R JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON R.ACCOUNT_ID=C.ACCOUNT_ID WHERE C.ACCOUNT_NUMBER=%s ORDER BY R.CREATED_AT DESC LIMIT 100", (demo_account(account),))
