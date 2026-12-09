@@ -88,7 +88,7 @@ def billing(account: str):
 
 @app.get("/api/charges/{account}", dependencies=[Depends(authorize)])
 def charges(account: str):
-    return query("""SELECT D.* FROM SMARTBILL_DB.ANALYTICS.V_BILL_CHARGE_DETAILS D
+    return query("""SELECT D.* FROM SMARTBILL_DB.ANALYTICS.V_ENHANCED_BILL_CHARGES D
         WHERE D.ACCOUNT_NUMBER=%s AND D.INVOICE_ID IN (
         SELECT B.INVOICE_ID FROM SMARTBILL_DB.ANALYTICS.V_BILLING_DIAGNOSIS B
         JOIN SMARTBILL_DB.ANALYTICS.V_CUSTOMER_360 C ON B.ACCOUNT_ID=C.ACCOUNT_ID
